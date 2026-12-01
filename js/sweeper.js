@@ -349,9 +349,7 @@ async function runSweep(seedCount) {
             }
 
             for (const target of seedTargets) {
-                const finalSeed = target.original +
-                (seedCount > 1 ? seedCount : 0);
-
+                const finalSeed = target.original + seedCount;
                 if (!Number.isSafeInteger(finalSeed)) {
                     throw new Error(
                         "Seed range exceeds JavaScript's safe integer limit."
@@ -431,7 +429,6 @@ async function runSweep(seedCount) {
             if (
                 !stopping &&
                 run &&
-                seedCount > 1 &&
                 queued > 0
             ) {
                 const seedsUsed = Math.ceil(

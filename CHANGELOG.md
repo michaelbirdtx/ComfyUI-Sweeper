@@ -15,3 +15,4 @@
 - Persistent toolbar position and CFG settings.
 - Maximum batch size of 256 generations.
 - Generation count tooltips and submission progress.
+- All seed buttons now advance to the next unused seed, including single-seed sweeps.
