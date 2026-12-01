@@ -697,9 +697,11 @@ function createNumberField(labelText, defaultValue, min, max) {
 
     Object.assign(container.style, {
         display: "flex",
-        flexDirection: "column",
-        gap: "3px",
-        flex: "1"
+        flexDirection: "row",
+        alignItems: "center",
+        gap: "5px",
+        flexShrink: "0",
+        whiteSpace: "nowrap"
     });
 
     const label = createLabel(labelText);
@@ -712,7 +714,7 @@ function createNumberField(labelText, defaultValue, min, max) {
     input.step = "0.1";
 
     Object.assign(input.style, {
-        width: "100%",
+        width: "60px",
         minWidth: "0",
         height: "27px",
         boxSizing: "border-box",
@@ -790,10 +792,11 @@ app.registerExtension({
             top: "65px",
             right: "12px",
             display: "flex",
-            flexDirection: "column",
-            gap: "7px",
-            padding: "8px",
-            width: "310px",
+            flexDirection: "row",
+            alignItems: "center",
+            gap: "12px",
+            padding: "6px 8px",
+            width: "max-content",
             boxSizing: "border-box",
             borderRadius: "8px",
             border: "1px solid var(--border-color, #555)",
@@ -814,7 +817,8 @@ app.registerExtension({
             fontSize: "13px",
             fontWeight: "bold",
             flex: "1",
-            padding: "2px 0"
+            padding: "2px 0",
+            whitespace: "nowrap"
         });
 
         statusLabel = createLabel("");
@@ -822,7 +826,6 @@ app.registerExtension({
         statusLabel.style.opacity = "0.7";
 
         header.appendChild(title);
-        header.appendChild(statusLabel);
 
         toolbar.appendChild(header);
 
@@ -841,7 +844,7 @@ app.registerExtension({
         );
 
         const incrementField = createNumberField(
-            "Increment", "0.5", "0.000001", "100"
+            "Increment", "0.5", "0", "100"
         );
 
         startInput = startField.input;
@@ -902,6 +905,14 @@ app.registerExtension({
 
         buttonRow.appendChild(stopButton);
         toolbar.appendChild(buttonRow);
+
+        Object.assign(statusLabel.style, {
+            whiteSpace: "nowrap",
+            minWidth: "90px",
+            textAlign: "right"
+        });
+
+        toolbar.appendChild(statusLabel);
 
         // ----------------------------------------------------
         // Initialize
