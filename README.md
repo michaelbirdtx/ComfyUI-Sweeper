@@ -44,6 +44,7 @@ Set the desired starting seed in your workflow, then configure the CFG range in 
 | End CFG | Last CFG value, if reached by the increment |
 | Increment | Difference between CFG values |
 | 1, 2, 4, 8, 16 | Number of sequential seeds |
+| Update Seed | Update the workflow seed to the next unused value after submission |
 | STOP | Clear the queue, interrupt generation, and restore original parameters |
 
 Drag the Sweeper title to reposition the toolbar.
@@ -81,9 +82,7 @@ Each seed is processed through the complete CFG range before proceeding to the n
 
 ## Parameter Behavior
 
-After successful submission of any sweep, the workflow seed advances to the next unused value, regardless of the number of seeds selected. Use ComfyUI's regular Run button for fixed-seed testing.
-
-Single-seed sweeps leave the workflow seed unchanged.
+When Update Seed is enabled, the workflow seed advances to the next unused value after submitting a sweep. When disabled, the workflow seed remains unchanged, allowing repeated sweeps over the same set of seeds. Individual seeds within a multi-seed sweep always increment sequentially, regardless of this setting. The Update Seed setting is enabled by default and persists across browser sessions.
 
 The visible workflow CFG remains unchanged during normal sweep operation. Each submitted generation receives its own CFG value.
 
