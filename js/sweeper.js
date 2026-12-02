@@ -27,6 +27,7 @@ let startInput = null;
 let endInput = null;
 let incrementInput = null;
 let statusLabel = null;
+let updateSeedInput = null;
 
 
 // ============================================================
@@ -174,7 +175,8 @@ function saveSettings() {
             JSON.stringify({
                 start: startInput.value,
                 end: endInput.value,
-                increment: incrementInput.value
+                increment: incrementInput.value,
+                updateSeed: updateSeedInput.checked
             })
         );
     } catch {
@@ -200,6 +202,9 @@ function restoreSettings() {
 
         if (saved.increment !== undefined) {
             incrementInput.value = saved.increment;
+        }
+        if (typeof saved.updateSeed === "boolean") {
+            updateSeedInput.checked = saved.updateSeed;
         }
     } catch {
         // Retain default settings.
@@ -243,6 +248,8 @@ function updateButtons() {
     for (const input of [startInput, endInput, incrementInput]) {
         input.disabled = running || stopping;
     }
+
+    updateSeedInput.disabled = running || stopping;
 
     if (!running && !stopping) {
         statusLabel.textContent = valid
@@ -298,6 +305,8 @@ function restoreOriginalParameters(run) {
 async function runSweep(seedCount) {
     if (running || stopping) return;
 
+    const updateSeed = updateSeedInput.checked;
+
     setBusy(true);
 
     let queued = 0;
@@ -349,7 +358,8 @@ async function runSweep(seedCount) {
             }
 
             for (const target of seedTargets) {
-                const finalSeed = target.original + seedCount;
+                const finalSeed = target.original +
+                    (updateSeed ? seedCount : seedCount - 1);
                 if (!Number.isSafeInteger(finalSeed)) {
                     throw new Error(
                         "Seed range exceeds JavaScript's safe integer limit."
@@ -428,6 +438,7 @@ async function runSweep(seedCount) {
             // Leave the visible CFG unchanged.
             if (
                 !stopping &&
+                updateSeed &&
                 run &&
                 queued > 0
             ) {
@@ -879,6 +890,41 @@ app.registerExtension({
             buttons.push(button);
             buttonRow.appendChild(button);
         }
+
+        // ----------------------------------------------------
+        // Update Seed checkbox
+        // ----------------------------------------------------
+
+        const updateSeedLabel = document.createElement("label");
+
+        Object.assign(updateSeedLabel.style, {
+            display: "flex",
+            alignItems: "center",
+            gap: "4px",
+            marginLeft: "6px",
+            marginRight: "4px",
+            whiteSpace: "nowrap",
+            cursor: "pointer"
+        });
+
+        updateSeedInput = document.createElement("input");
+        updateSeedInput.type = "checkbox";
+        updateSeedInput.checked = true;
+
+        Object.assign(updateSeedInput.style, {
+            margin: "0",
+            cursor: "pointer"
+        });
+
+        updateSeedLabel.title =
+        "Update the workflow seed to the next unused seed after a sweep";
+
+            updateSeedInput.addEventListener("change", saveSettings);
+
+            updateSeedLabel.appendChild(updateSeedInput);
+            updateSeedLabel.appendChild(createLabel("Update Seed"));
+
+            buttonRow.appendChild(updateSeedLabel);
 
         // ----------------------------------------------------
         // STOP button
