@@ -17,3 +17,12 @@
 - Generation count tooltips and submission progress.
 - All seed buttons now advance to the next unused seed, including single-seed sweeps.
 - Persistent Update Seed toggle for repeatable parameter sweeps.
+- Persistent starting seed field in the Sweeper toolbar.
+
+### Changed
+
+- Sweeper now maintains seed and CFG settings independently of live workflow parameters.
+- Update Seed now updates the toolbar's starting seed.
+- STOP restores the toolbar's starting seed instead of modifying workflow widgets.
+- All supported seed targets receive the same Sweeper seed.
+- Removed live workflow widget modification and restoration.

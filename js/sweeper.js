@@ -23,6 +23,7 @@ let lastRun = null;
 
 let buttons = [];
 let stopButton = null;
+let seedInput = null;
 let startInput = null;
 let endInput = null;
 let incrementInput = null;
@@ -84,6 +85,22 @@ function getCFGValues() {
     );
 }
 
+function getStartingSeed() {
+    const value = seedInput.value.trim();
+    const seed = Number(value);
+
+    if (
+        !/^\d+$/.test(value) ||
+        !Number.isSafeInteger(seed) ||
+        seed < 0
+    ) {
+        throw new Error(
+            "Starting seed must be a non-negative safe integer."
+        );
+    }
+
+    return seed;
+}
 
 // ============================================================
 // Parameter discovery
@@ -137,10 +154,7 @@ function findParameterTargets(template) {
                 id,
                 ownerId,
                 name,
-                original: value,
-                graphNode,
-                widgetIndex,
-                widget
+                widgetIndex
             });
 
             console.log(
@@ -173,6 +187,7 @@ function saveSettings() {
         localStorage.setItem(
             SETTINGS_KEY,
             JSON.stringify({
+                seed: seedInput.value,
                 start: startInput.value,
                 end: endInput.value,
                 increment: incrementInput.value,
@@ -191,6 +206,10 @@ function restoreSettings() {
         );
 
         if (!saved) return;
+
+        if (saved.seed !== undefined) {
+            seedInput.value = saved.seed;
+        }
 
         if (saved.start !== undefined) {
             startInput.value = saved.start;
@@ -218,43 +237,61 @@ function restoreSettings() {
 
 function updateButtons() {
     let cfgCount = 0;
+    let startingSeed = 0;
     let valid = true;
+    let validationError = "";
 
     try {
+        startingSeed = getStartingSeed();
         cfgCount = getCFGValues().length;
-    } catch {
+    } catch (error) {
         valid = false;
+        validationError = error.message;
     }
 
     for (const button of buttons) {
         const count = Number(button.dataset.count);
         const total = count * cfgCount;
 
+        const finalSeed = startingSeed +
+        (updateSeedInput.checked ? count : count - 1);
+
+        const validSeedRange =
+        Number.isSafeInteger(finalSeed);
+
         button.disabled =
         running ||
         stopping ||
         !valid ||
+        !validSeedRange ||
         total > MAX_GENERATIONS;
 
-        button.style.opacity = button.disabled ? "0.5" : "1";
+        button.style.opacity =
+        button.disabled ? "0.5" : "1";
 
         button.title = !valid
-        ? "Invalid CFG settings"
+        ? validationError
+        : !validSeedRange
+        ? "Seed range exceeds safe integer limit"
         : total > MAX_GENERATIONS
         ? `Exceeds ${MAX_GENERATIONS} generation limit`
         : `${count} seed(s) × ${cfgCount} CFG value(s) = ${total} generations`;
     }
 
-    for (const input of [startInput, endInput, incrementInput]) {
+    for (const input of [
+        seedInput,
+         startInput,
+         endInput,
+         incrementInput,
+         updateSeedInput
+    ]) {
         input.disabled = running || stopping;
     }
-
-    updateSeedInput.disabled = running || stopping;
 
     if (!running && !stopping) {
         statusLabel.textContent = valid
         ? `${cfgCount} CFG value${cfgCount === 1 ? "" : "s"}`
-        : "Invalid CFG range";
+        : "Invalid settings";
     }
 }
 
@@ -265,42 +302,9 @@ function setBusy(busy) {
 
 
 // ============================================================
-// Live widget handling
-// ============================================================
-
-function targetStillExists(target, graph) {
-    if (app.graph !== graph) return false;
-
-    const currentNode = app.graph.getNodeById(
-        Number(target.ownerId)
-    );
-
-    return (
-        currentNode === target.graphNode &&
-        currentNode.widgets?.includes(target.widget)
-    );
-}
-
-function restoreOriginalParameters(run) {
-    if (!run || run.graph !== app.graph) return;
-
-    for (const target of run.targets) {
-        if (!targetStillExists(target, run.graph)) continue;
-
-        target.widget.value = target.original;
-
-        console.log(
-            `[Sweeper] Restored ${target.name} to ${target.original}`
-        );
-    }
-
-    app.graph.setDirtyCanvas(true, true);
-}
-
-
-// ============================================================
 // Combined seed and CFG sweep
 // ============================================================
+
 
 async function runSweep(seedCount) {
     if (running || stopping) return;
@@ -312,10 +316,12 @@ async function runSweep(seedCount) {
     let queued = 0;
     let targets = [];
     let cfgValues = [];
+    let startingSeed = 0;
     let run = null;
 
     submissionTask = (async () => {
         try {
+            startingSeed = getStartingSeed();
             cfgValues = getCFGValues();
 
             const total = seedCount * cfgValues.length;
@@ -326,13 +332,24 @@ async function runSweep(seedCount) {
                 );
             }
 
+            const finalSeed = startingSeed +
+            (updateSeed ? seedCount : seedCount - 1);
+
+            if (!Number.isSafeInteger(finalSeed)) {
+                throw new Error(
+                    "Seed range exceeds JavaScript's safe integer limit."
+                );
+            }
+
             const graph = app.graph;
             const template = await app.graphToPrompt();
 
             if (stopping) return;
 
             if (app.graph !== graph) {
-                throw new Error("Workflow changed during preparation.");
+                throw new Error(
+                    "Workflow changed during preparation."
+                );
             }
 
             targets = findParameterTargets(template);
@@ -357,19 +374,8 @@ async function runSweep(seedCount) {
                 );
             }
 
-            for (const target of seedTargets) {
-                const finalSeed = target.original +
-                    (updateSeed ? seedCount : seedCount - 1);
-                if (!Number.isSafeInteger(finalSeed)) {
-                    throw new Error(
-                        "Seed range exceeds JavaScript's safe integer limit."
-                    );
-                }
-            }
-
             run = {
-                graph,
-                targets
+                startingSeed
             };
 
             lastRun = run;
@@ -378,6 +384,8 @@ async function runSweep(seedCount) {
             // CFG is the inner loop.
             sweep:
             for (let i = 0; i < seedCount; i++) {
+                const seed = startingSeed + i;
+
                 for (const cfg of cfgValues) {
                     if (stopping) break sweep;
 
@@ -392,7 +400,7 @@ async function runSweep(seedCount) {
                     for (const target of targets) {
                         const value = target.name === "cfg"
                         ? cfg
-                        : target.original + i;
+                        : seed;
 
                         // Literal execution metadata.
                         prompt.output[target.id]
@@ -417,7 +425,7 @@ async function runSweep(seedCount) {
 
                     console.log(
                         `[Sweeper] Queued ${queued}/${total}`,
-                        `seed offset: ${i}`,
+                        `Seed: ${seed}`,
                         `CFG: ${cfg}`
                     );
                 }
@@ -434,8 +442,8 @@ async function runSweep(seedCount) {
             }
 
         } finally {
-            // Advance to the next unused seed.
-            // Leave the visible CFG unchanged.
+            // Update only Sweeper's starting seed.
+            // Never modify live workflow widgets.
             if (
                 !stopping &&
                 updateSeed &&
@@ -446,22 +454,11 @@ async function runSweep(seedCount) {
                     queued / cfgValues.length
                 );
 
-                for (const target of targets) {
-                    if (!SEED_NAMES.includes(target.name)) {
-                        continue;
-                    }
+                seedInput.value = String(
+                    startingSeed + seedsUsed
+                );
 
-                    if (!targetStillExists(target, run.graph)) {
-                        continue;
-                    }
-
-                    target.widget.value =
-                    target.original + seedsUsed;
-                }
-
-                if (app.graph === run.graph) {
-                    app.graph.setDirtyCanvas(true, true);
-                }
+                saveSettings();
             }
 
             console.log(
@@ -538,12 +535,20 @@ async function stopSweep() {
             throw new Error(errors.join("\n"));
         }
 
-        restoreOriginalParameters(lastRun);
+        if (lastRun) {
+            seedInput.value = String(lastRun.startingSeed);
+
+            saveSettings();
+
+            console.log(
+                `[Sweeper] Restored starting seed to ${lastRun.startingSeed}`
+            );
+        }
 
         lastRun = null;
 
         console.log(
-            "[Sweeper] Queue cleared, interrupt requested, parameters restored."
+            "[Sweeper] Queue cleared and interrupt requested."
         );
 
     } catch (error) {
@@ -843,6 +848,26 @@ app.registerExtension({
 
         const cfgRow = createRow();
 
+        const seedField = createNumberField(
+            "Seed",
+            "0",
+            "0",
+            String(Number.MAX_SAFE_INTEGER)
+        );
+
+        seedInput = seedField.input;
+
+        Object.assign(seedInput.style, {
+            width: "150px"
+        });
+
+        seedInput.step = "1";
+
+        seedInput.title =
+        "Starting seed for Sweeper generations";
+
+        cfgRow.appendChild(seedField.container);
+
         const startField = createNumberField(
             "Start CFG", "4", "0", "100"
         );
@@ -916,15 +941,17 @@ app.registerExtension({
             cursor: "pointer"
         });
 
-        updateSeedLabel.title =
-        "Update the workflow seed to the next unused seed after a sweep";
+        updateSeedInput.addEventListener("change", () => {
+            saveSettings();
+            updateButtons();
+        });
 
-            updateSeedInput.addEventListener("change", saveSettings);
+        updateSeedInput.addEventListener("change", saveSettings);
 
-            updateSeedLabel.appendChild(updateSeedInput);
-            updateSeedLabel.appendChild(createLabel("Update Seed"));
+        updateSeedLabel.appendChild(updateSeedInput);
+        updateSeedLabel.appendChild(createLabel("Update Seed"));
 
-            buttonRow.appendChild(updateSeedLabel);
+        buttonRow.appendChild(updateSeedLabel);
 
         // ----------------------------------------------------
         // STOP button

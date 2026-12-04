@@ -36,15 +36,16 @@ The Sweeper toolbar will appear automatically.
 
 ## Usage
 
-Set the desired starting seed in your workflow, then configure the CFG range in the Sweeper toolbar.
+Set the desired starting seed and CFG range directly in the Sweeper toolbar. Sweeper maintains its own generation parameters independently of the workflow's sampler widgets.
 
 | Control | Function |
 |---|---|
+| Seed | Starting seed for Sweeper generations |
 | Start CFG | First CFG value |
 | End CFG | Last CFG value, if reached by the increment |
 | Increment | Difference between CFG values |
 | 1, 2, 4, 8, 16 | Number of sequential seeds |
-| Update Seed | Update the workflow seed to the next unused value after submission |
+| Update Seed | Update Sweeper's starting seed after submission |
 | STOP | Clear the queue, interrupt generation, and restore original parameters |
 
 Drag the Sweeper title to reposition the toolbar.
@@ -82,11 +83,23 @@ Each seed is processed through the complete CFG range before proceeding to the n
 
 ## Parameter Behavior
 
-When Update Seed is enabled, the workflow seed advances to the next unused value after submitting a sweep. When disabled, the workflow seed remains unchanged, allowing repeated sweeps over the same set of seeds. Individual seeds within a multi-seed sweep always increment sequentially, regardless of this setting. The Update Seed setting is enabled by default and persists across browser sessions.
+## Parameter Behavior
 
-The visible workflow CFG remains unchanged during normal sweep operation. Each submitted generation receives its own CFG value.
+Sweeper maintains its own starting seed and CFG settings, independent of the live workflow's sampler widgets.
+
+When Update Seed is enabled, Sweeper's starting seed advances to the next unused value after submitting a sweep.
+
+When disabled, Sweeper's starting seed remains unchanged, allowing repeated sweeps over the same set of seeds.
+
+Individual seeds within a multi-seed sweep always increment sequentially, regardless of this setting.
+
+All supported seed targets receive the same Sweeper seed. All supported CFG targets receive the current sweep CFG.
+
+The live workflow's seed and CFG widgets are never modified by Sweeper. Standard ComfyUI runs remain unaffected.
 
 Sweeper preserves the actual generation parameters in the execution prompt and corresponding workflow metadata.
+
+The starting seed, CFG settings, and Update Seed setting persist across browser sessions.
 
 ## STOP Behavior
 
@@ -95,7 +108,7 @@ The STOP button:
 - Cancels further Sweeper submissions.
 - Clears the entire pending ComfyUI queue.
 - Requests interruption of the active generation.
-- Restores the original seed and CFG values from the most recent Sweeper batch, provided the original widgets remain available.
+- Restores the original seed and CFG values from the most recent Sweeper batch.
 
 **Important:** STOP affects the entire ComfyUI server queue, including jobs submitted outside Sweeper. Completed images are not deleted.
 
