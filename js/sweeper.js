@@ -15,6 +15,7 @@ const PRECISION = 1000000;
 
 const POSITION_KEY = "comfyui-sweeper-position";
 const SETTINGS_KEY = "comfyui-sweeper-settings";
+const COLLAPSED_KEY = "comfyui-sweeper-collapsed";
 
 let running = false;
 let stopping = false;
@@ -840,6 +841,18 @@ app.registerExtension({
 
         header.appendChild(title);
 
+        const collapseButton = createButton("‹");
+
+        Object.assign(collapseButton.style, {
+            minWidth: "20px",
+            width: "20px",
+            height: "24px",
+            padding: "0",
+            fontSize: "16px"
+        });
+
+        header.appendChild(collapseButton);
+
         toolbar.appendChild(header);
 
         // ----------------------------------------------------
@@ -989,6 +1002,59 @@ app.registerExtension({
         // ----------------------------------------------------
 
         document.body.appendChild(toolbar);
+
+        // ----------------------------------------------------
+        // Collapsible toolbar
+        // ----------------------------------------------------
+
+        let collapsed = false;
+
+        function setCollapsed(value, reposition = true) {
+            const rect = toolbar.getBoundingClientRect();
+            collapsed = value;
+
+            cfgRow.style.display = collapsed ? "none" : "flex";
+            buttonRow.style.display = collapsed ? "none" : "flex";
+            statusLabel.style.display = collapsed ? "none" : "";
+
+            collapseButton.textContent = collapsed ? "›" : "‹";
+            collapseButton.title = collapsed
+                ? "Expand Sweeper"
+                : "Collapse Sweeper";
+            collapseButton.setAttribute("aria-label", collapseButton.title);
+            collapseButton.setAttribute("aria-expanded", String(!collapsed));
+
+            if (reposition) {
+                toolbar.style.left = `${Math.max(0, Math.min(
+                    rect.left, window.innerWidth - toolbar.offsetWidth
+                ))}px`;
+                toolbar.style.top = `${Math.max(0, Math.min(
+                    rect.top, window.innerHeight - toolbar.offsetHeight
+                ))}px`;
+                toolbar.style.right = "auto";
+            }
+        }
+
+        collapseButton.addEventListener("click", () => {
+            setCollapsed(!collapsed);
+
+            try {
+                localStorage.setItem(COLLAPSED_KEY, String(collapsed));
+                const rect = toolbar.getBoundingClientRect();
+                localStorage.setItem(POSITION_KEY, JSON.stringify({
+                    x: rect.left,
+                    y: rect.top
+                }));
+            } catch {
+                // Collapsing remains functional without local storage.
+            }
+        });
+
+        try {
+            setCollapsed(localStorage.getItem(COLLAPSED_KEY) === "true", false);
+        } catch {
+            setCollapsed(false, false);
+        }
 
         restoreSettings();
         makeDraggable(toolbar, title);
