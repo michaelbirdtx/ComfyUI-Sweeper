@@ -26,3 +26,4 @@
 - STOP restores the toolbar's starting seed instead of modifying workflow widgets.
 - All supported seed targets receive the same Sweeper seed.
 - Removed live workflow widget modification and restoration.
+- Persistent Steps field independent of workflow sampler settings.

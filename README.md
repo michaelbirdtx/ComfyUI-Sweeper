@@ -44,6 +44,7 @@ Set the desired starting seed and CFG range directly in the Sweeper toolbar. Swe
 | Start CFG | First CFG value |
 | End CFG | Last CFG value, if reached by the increment |
 | Increment | Difference between CFG values |
+| Steps | Fixed sampling steps for all Sweeper generations |
 | 1, 2, 4, 8, 16 | Number of sequential seeds |
 | Update Seed | Update Sweeper's starting seed after submission |
 | STOP | Clear the queue, interrupt generation, and restore original parameters |

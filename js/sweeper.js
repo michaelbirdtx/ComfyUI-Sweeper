@@ -8,7 +8,7 @@ import { api } from "../../scripts/api.js";
 
 const RUN_COUNTS = [1, 2, 4, 8, 16];
 const SEED_NAMES = ["seed", "noise_seed"];
-const PARAMETER_NAMES = [...SEED_NAMES, "cfg"];
+const PARAMETER_NAMES = [...SEED_NAMES, "cfg", "steps"];
 
 const MAX_GENERATIONS = 256;
 const PRECISION = 1000000;
@@ -25,6 +25,7 @@ let lastRun = null;
 let buttons = [];
 let stopButton = null;
 let seedInput = null;
+let stepsInput = null;
 let startInput = null;
 let endInput = null;
 let incrementInput = null;
@@ -107,6 +108,18 @@ function getStartingSeed() {
 // Parameter discovery
 // ============================================================
 
+function getSteps() {
+    const value = stepsInput.value.trim();
+    const steps = Number(value);
+
+    if (!/^\d+$/.test(value) || !Number.isSafeInteger(steps) ||
+        steps < 1 || steps > 10000) {
+        throw new Error("Steps must be an integer between 1 and 10000.");
+    }
+
+    return steps;
+}
+
 function findParameterTargets(template) {
     const targets = [];
     const unsupported = [];
@@ -129,7 +142,7 @@ function findParameterTargets(template) {
 
             const validValue = name === "cfg"
             ? typeof value === "number" && Number.isFinite(value)
-            : Number.isSafeInteger(value) && value >= 0;
+            : Number.isSafeInteger(value) && value >= (name === "steps" ? 1 : 0);
 
             const widgetIndex = graphNode?.widgets?.findIndex(
                 w => w.name === name
@@ -189,6 +202,7 @@ function saveSettings() {
             SETTINGS_KEY,
             JSON.stringify({
                 seed: seedInput.value,
+                steps: stepsInput.value,
                 start: startInput.value,
                 end: endInput.value,
                 increment: incrementInput.value,
@@ -210,6 +224,10 @@ function restoreSettings() {
 
         if (saved.seed !== undefined) {
             seedInput.value = saved.seed;
+        }
+
+        if (saved.steps !== undefined) {
+            stepsInput.value = saved.steps;
         }
 
         if (saved.start !== undefined) {
@@ -244,6 +262,7 @@ function updateButtons() {
 
     try {
         startingSeed = getStartingSeed();
+        getSteps();
         cfgCount = getCFGValues().length;
     } catch (error) {
         valid = false;
@@ -281,6 +300,7 @@ function updateButtons() {
 
     for (const input of [
         seedInput,
+        stepsInput,
          startInput,
          endInput,
          incrementInput,
@@ -323,6 +343,7 @@ async function runSweep(seedCount) {
     submissionTask = (async () => {
         try {
             startingSeed = getStartingSeed();
+            const steps = getSteps();
             cfgValues = getCFGValues();
 
             const total = seedCount * cfgValues.length;
@@ -343,6 +364,17 @@ async function runSweep(seedCount) {
             }
 
             const graph = app.graph;
+
+            // ComfyUI's frontend now routes progress and outputs to the
+            // workflow that owns each queued job. Capture that owner before
+            // any asynchronous submission; never use the active tab afterward.
+            const workflow = app.extensionManager?.workflow?.activeWorkflow;
+            const executionStore = app.extensionManager?._p?._s?.get?.("execution");
+            const canTrackJobs = workflow &&
+                typeof executionStore?.storeJob === "function" &&
+                typeof executionStore?.registerJobOwner === "function";
+            const mode = workflow?.activeMode ?? workflow?.initialMode ?? "graph";
+
             const template = await app.graphToPrompt();
 
             if (stopping) return;
@@ -375,6 +407,10 @@ async function runSweep(seedCount) {
                 );
             }
 
+            if (!targets.some(target => target.name === "steps")) {
+                throw new Error("No supported steps widgets found.");
+            }
+
             run = {
                 startingSeed
             };
@@ -401,7 +437,7 @@ async function runSweep(seedCount) {
                     for (const target of targets) {
                         const value = target.name === "cfg"
                         ? cfg
-                        : seed;
+                        : target.name === "steps" ? steps : seed;
 
                         // Literal execution metadata.
                         prompt.output[target.id]
@@ -417,9 +453,38 @@ async function runSweep(seedCount) {
                         ] = value;
                     }
 
-                    await api.queuePrompt(0, prompt);
+                    const startTime = performance.now();
+                    const response = await api.queuePrompt(0, prompt);
+                    const responseReceivedAt = performance.now();
 
                     queued++;
+
+                    // Match the native Run button's job registration while
+                    // retaining Sweeper's cloned prompt and workflow metadata.
+                    // Pinia's store lookup is an internal frontend interface;
+                    // if unavailable, submission still works as before.
+                    if (canTrackJobs && response?.prompt_id) {
+                        try {
+                            executionStore.storeJob({
+                                id: response.prompt_id,
+                                nodes: Object.keys(prompt.output),
+                                promptOutput: prompt.output,
+                                startTime,
+                                submissionAcceptedAt: responseReceivedAt,
+                                workflow,
+                                mode
+                            });
+                        } catch (error) {
+                            console.warn(
+                                "[Sweeper] Queued job could not be registered with its workflow.",
+                                error
+                            );
+                        }
+                    } else if (queued === 1 && !canTrackJobs) {
+                        console.debug(
+                            "[Sweeper] Workflow-specific execution tracking is unavailable."
+                        );
+                    }
 
                     statusLabel.textContent =
                     `Queuing ${queued}/${total}`;
@@ -427,7 +492,8 @@ async function runSweep(seedCount) {
                     console.log(
                         `[Sweeper] Queued ${queued}/${total}`,
                         `Seed: ${seed}`,
-                        `CFG: ${cfg}`
+                        `CFG: ${cfg}`,
+                        `Steps: ${steps}`
                     );
                 }
             }
@@ -900,6 +966,12 @@ app.registerExtension({
         cfgRow.appendChild(startField.container);
         cfgRow.appendChild(endField.container);
         cfgRow.appendChild(incrementField.container);
+
+        const stepsField = createNumberField("Steps", "40", "1", "10000");
+        stepsInput = stepsField.input;
+        stepsInput.step = "1";
+        stepsInput.title = "Fixed number of sampling steps for every Sweeper generation";
+        cfgRow.appendChild(stepsField.container);
 
         toolbar.appendChild(cfgRow);
 
