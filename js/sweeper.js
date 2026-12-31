@@ -51,9 +51,10 @@ function markCFGDirty() {
 }
 
 async function refreshCFGAvailability() {
+    syncWorkflow();
     if (!statusLabel || running || stopping || inspectionPending) return;
     const graph = app.graph;
-    const workflow = app.extensionManager?.workflow?.activeWorkflow;
+    const workflow = activeOwner();
     const version = graph?._version;
 
     if (!inspectionDirty && graph === inspectedGraph &&
@@ -70,7 +71,7 @@ async function refreshCFGAvailability() {
     try {
         const template = await app.graphToPrompt();
         if (!running && !stopping && app.graph === graph &&
-            app.extensionManager?.workflow?.activeWorkflow === workflow &&
+            activeOwner() === workflow &&
             graph?._version === version && !inspectionDirty) {
             cfgMode = hasCFG(template) ? "present" : "absent";
         } else {
@@ -248,21 +249,85 @@ function findParameterTargets(template) {
 // Settings persistence
 // ============================================================
 
+// Comfy tracks open tabs by full workflow path. A tab may be reloaded
+// into a new object, and the canvas graph can be reused across tabs.
+const tabSettings = new Map();
+let displayedOwner = null;
+let displayedSettings = null;
+
+function readFields() {
+    return {
+        seed: seedInput.value,
+        steps: stepsInput.value,
+        start: startInput.value,
+        end: endInput.value,
+        increment: incrementInput.value,
+        updateSeed: updateSeedInput.checked
+    };
+}
+
+function activeWorkflow() {
+    const manager = app.extensionManager;
+    const store = manager?._p?._s?.get?.("workflow");
+    return store?.activeWorkflow ?? manager?.workflow?.activeWorkflow;
+}
+
+function activeOwner(workflow = activeWorkflow()) {
+    const path = typeof workflow === "string" ? workflow : workflow?.path;
+    if (path) return "path:" + path;
+    if (workflow?.key) return "key:" + workflow.key;
+    if (workflow?.id) return "workflow:" + workflow.id;
+    if (app.graph?.id) return "graph:" + app.graph.id;
+    return workflow ?? app.graph;
+}
+
+function syncWorkflow() {
+    if (!statusLabel || !updateSeedInput) return false;
+    const owner = activeOwner();
+    if (!owner || owner === displayedOwner) return false;
+
+    const fields = readFields();
+    if (displayedSettings) Object.assign(displayedSettings, fields);
+    displayedOwner = owner;
+    displayedSettings = tabSettings.get(owner);
+    console.log("[Sweeper tabs] " + (displayedSettings ? "Restored" : "Initialized"),
+        typeof owner === "string" ? owner : "(object fallback)");
+    if (!displayedSettings) {
+        displayedSettings = fields;
+        tabSettings.set(owner, displayedSettings);
+    } else {
+        seedInput.value = displayedSettings.seed;
+        stepsInput.value = displayedSettings.steps;
+        startInput.value = displayedSettings.start;
+        endInput.value = displayedSettings.end;
+        incrementInput.value = displayedSettings.increment;
+        updateSeedInput.checked = displayedSettings.updateSeed;
+    }
+
+    cfgMode = "unknown";
+    markCFGDirty();
+    updateButtons();
+    return true;
+}
+
 function saveSettings() {
+    const fields = readFields();
+    if (displayedSettings) Object.assign(displayedSettings, fields);
+    // Preserve the original single startup default across browser refreshes.
     try {
-        localStorage.setItem(
-            SETTINGS_KEY,
-            JSON.stringify({
-                seed: seedInput.value,
-                steps: stepsInput.value,
-                start: startInput.value,
-                end: endInput.value,
-                increment: incrementInput.value,
-                updateSeed: updateSeedInput.checked
-            })
-        );
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify(fields));
     } catch {
-        // Sweeper remains functional without local storage.
+        // Per-tab settings still work without local storage.
+    }
+}
+
+function writeRunSeed(run, seed) {
+    // A queue response or STOP can arrive after the user switched tabs.
+    syncWorkflow();
+    run.settings.seed = String(seed);
+    if (run.settings === displayedSettings) {
+        seedInput.value = run.settings.seed;
+        saveSettings();
     }
 }
 
@@ -366,6 +431,10 @@ function updateButtons() {
         const isCFG = [startInput, endInput, incrementInput].includes(input);
         input.disabled = running || stopping || (isCFG && cfgMode === "absent");
         if (isCFG) {
+            // Explicit styling: ComfyUI's input theme may mask native disabled styling.
+            const unavailable = cfgMode === "absent";
+            input.parentElement.style.opacity = unavailable ? "0.4" : "1";
+            input.style.cursor = unavailable ? "not-allowed" : "";
             input.title = cfgMode === "absent"
                 ? "This workflow has no CFG input"
                 : "";
@@ -385,7 +454,9 @@ function updateButtons() {
 
 function setBusy(busy) {
     running = busy;
+    syncWorkflow();
     updateButtons();
+    if (!busy && inspectionDirty) void refreshCFGAvailability();
 }
 
 
@@ -395,8 +466,10 @@ function setBusy(busy) {
 
 
 async function runSweep(seedCount) {
-    if (running || stopping || inspectionPending) return;
-
+    if (running || stopping) return;
+    syncWorkflow();
+    if (inspectionPending || !displayedSettings) return;
+    const settings = displayedSettings;
     const updateSeed = updateSeedInput.checked;
 
     setBusy(true);
@@ -425,7 +498,8 @@ async function runSweep(seedCount) {
             // ComfyUI's frontend now routes progress and outputs to the
             // workflow that owns each queued job. Capture that owner before
             // any asynchronous submission; never use the active tab afterward.
-            const workflow = app.extensionManager?.workflow?.activeWorkflow;
+            const workflow = activeWorkflow();
+            const ownerKey = activeOwner(workflow);
             const executionStore = app.extensionManager?._p?._s?.get?.("execution");
             const canTrackJobs = workflow &&
                 typeof executionStore?.storeJob === "function" &&
@@ -437,7 +511,7 @@ async function runSweep(seedCount) {
             if (stopping) return;
 
             if (app.graph !== graph ||
-                app.extensionManager?.workflow?.activeWorkflow !== workflow) {
+                activeOwner() !== ownerKey) {
                 throw new Error(
                     "Workflow changed during preparation."
                 );
@@ -475,9 +549,7 @@ async function runSweep(seedCount) {
                 throw new Error("No supported steps widgets found.");
             }
 
-            run = {
-                startingSeed
-            };
+            run = { startingSeed, settings };
 
             lastRun = run;
 
@@ -491,7 +563,7 @@ async function runSweep(seedCount) {
                     if (stopping) break sweep;
 
                     if (app.graph !== graph ||
-                        app.extensionManager?.workflow?.activeWorkflow !== workflow) {
+                        activeOwner() !== ownerKey) {
                         throw new Error(
                             "Workflow changed during submission."
                         );
@@ -586,11 +658,7 @@ async function runSweep(seedCount) {
                     queued / cfgValues.length
                 );
 
-                seedInput.value = String(
-                    startingSeed + seedsUsed
-                );
-
-                saveSettings();
+                writeRunSeed(run, startingSeed + seedsUsed);
             }
 
             console.log(
@@ -668,9 +736,7 @@ async function stopSweep() {
         }
 
         if (lastRun) {
-            seedInput.value = String(lastRun.startingSeed);
-
-            saveSettings();
+            writeRunSeed(lastRun, lastRun.startingSeed);
 
             console.log(
                 `[Sweeper] Restored starting seed to ${lastRun.startingSeed}`
@@ -925,6 +991,7 @@ app.registerExtension({
 
     afterConfigureGraph() {
         markCFGDirty();
+        syncWorkflow();
     },
 
     setup() {
@@ -935,6 +1002,7 @@ app.registerExtension({
         const toolbar = document.createElement("div");
 
         toolbar.id = "sweeper-toolbar";
+        toolbar.dataset.sweeperTabs = "path-v2";
 
         Object.assign(toolbar.style, {
             position: "fixed",
@@ -1100,7 +1168,7 @@ app.registerExtension({
             updateButtons();
         });
 
-        updateSeedInput.addEventListener("change", saveSettings);
+
 
         updateSeedLabel.appendChild(updateSeedInput);
         updateSeedLabel.appendChild(createLabel("Update Seed"));
@@ -1201,6 +1269,11 @@ app.registerExtension({
         }
 
         restoreSettings();
+        syncWorkflow();
+        // Catch interactions immediately after a tab change, even before the
+        // next workflow check. Do not trigger serialization from pointer events.
+        toolbar.addEventListener("pointerdown", syncWorkflow, true);
+        toolbar.addEventListener("focusin", syncWorkflow, true);
         makeDraggable(toolbar, title);
         updateButtons();
 
@@ -1209,10 +1282,15 @@ app.registerExtension({
         // reported, not on every timer tick.
         api.addEventListener?.("graphChanged", markCFGDirty);
         void refreshCFGAvailability();
+        let ticks = 0;
         window.setInterval(() => {
-            void refreshCFGAvailability();
-        }, 500);
+            // Cheap identity check. Retain the 500 ms cadence for graph edits.
+            if (syncWorkflow() || ++ticks >= 5) {
+                ticks = 0;
+                void refreshCFGAvailability();
+            }
+        }, 100);
 
-        console.log("[Sweeper] v0.1 loaded.");
+        console.log("[Sweeper tabs] Path-based settings loaded.");
     }
 });
