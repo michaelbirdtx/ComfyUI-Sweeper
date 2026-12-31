@@ -4,26 +4,27 @@
 
 ### Added
 
-- Standalone floating Sweeper toolbar.
-- Sequential seed sweeps with 1, 2, 4, 8, and 16 seeds.
-- Configurable ascending and descending CFG sweeps.
-- Combined seed and CFG parameter sweeps.
-- Support for directly exposed subgraph widgets.
-- Per-generation seed and CFG metadata.
-- One-click queue clearing and generation interruption.
-- Original parameter restoration on STOP.
-- Persistent toolbar position and CFG settings.
-- Maximum batch size of 256 generations.
-- Generation count tooltips and submission progress.
-- All seed buttons now advance to the next unused seed, including single-seed sweeps.
-- Persistent Update Seed toggle for repeatable parameter sweeps.
-- Persistent starting seed field in the Sweeper toolbar.
+- A standalone, draggable toolbar with a collapsible layout. STOP stays visible when collapsed.
+- Sequential sweeps of 1, 2, 4, 8, or 16 seeds, ascending and descending CFG ranges, and combined seed and CFG sweeps.
+- Independent starting seed and fixed Steps controls, plus an Update Seed toggle for repeatable runs.
+- Automatic support for workflows without CFG, including Ideogram workflows with separate noise and scheduler nodes. Sweeper dims the CFG fields, displays **CFG: N/A**, and queues one job per seed.
+- Per-workflow settings for seed, steps, CFG range, increment, and Update Seed. New workflows inherit the current settings on first use.
+- Browser storage for shared startup defaults, toolbar position, and collapsed state.
+- Support for directly editable parameters and matching exposed subgraph widgets.
+- Per-job seed, steps, and applicable CFG values in the execution prompt and saved workflow metadata.
+- Generation count tooltips, submission progress, and a 256-generation batch limit.
+- One-click cancellation of further submissions, server-wide queue clearing, and interruption of the active generation.
 
 ### Changed
 
-- Sweeper now maintains seed and CFG settings independently of live workflow parameters.
-- Update Seed now updates the toolbar's starting seed.
-- STOP restores the toolbar's starting seed instead of modifying workflow widgets.
-- All supported seed targets receive the same Sweeper seed.
-- Removed live workflow widget modification and restoration.
-- Persistent Steps field independent of workflow sampler settings.
+- Sweeper applies overrides to queued copies of the workflow. Live sampler widgets and standard ComfyUI runs retain their original settings.
+- All supported seed inputs receive the same seed for each generation.
+- With Update Seed enabled, every numbered button advances the toolbar to the next unused seed, including **1**. Disabling it leaves the starting seed unchanged between sweeps.
+- STOP restores only the starting seed of the most recent sweep in its originating workflow, even when pressed from another tab.
+
+### Fixed
+
+- Registered queued jobs with their originating workflow on supported frontends to restore running-node highlights and output previews.
+- Switched to full workflow paths when available so settings survive tab switches that recreate workflow objects.
+- Kept seed advancement and restoration associated with the originating workflow when tabs change during submission.
+- Made unavailable CFG controls visibly distinct by dimming their labels and fields and showing a disabled cursor.

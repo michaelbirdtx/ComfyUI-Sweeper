@@ -1,145 +1,101 @@
 # ComfyUI Sweeper
 
-A lightweight, workflow-independent seed and CFG sweep toolbar for ComfyUI.
+Sweeper adds a floating toolbar to ComfyUI for comparing seeds and CFG values. Set the sampling steps once, then queue a single image or a batch. Your workflow keeps its original widget values, and ComfyUI's regular **Run** button works as usual.
 
-Sweeper simplifies systematic image generation and parameter exploration without requiring additional nodes or modifications to your workflows.
-
-**Current status:** Early development — v0.1.0.
-
-## Features
-
-- Floating, draggable toolbar.
-- Sequential seed sweeps of 1, 2, 4, 8, or 16 seeds.
-- Configurable CFG start, end, and increment values.
-- Combined seed and CFG sweeps.
-- Ascending and descending CFG ranges.
-- Support for directly exposed subgraph widgets.
-- Accurate per-generation seed and CFG metadata.
-- One-click queue clearing and generation interruption.
-- Restoration of original parameters on STOP.
-- Persistent toolbar position and CFG settings.
-- Generation count tooltips and submission progress.
-- No additional dependencies or custom workflow nodes.
+**Current status:** Early development · v0.1.0 (unreleased)
 
 ## Installation
 
-From your ComfyUI installation directory:
+From your ComfyUI installation directory, run the following commands.
 
 ```bash
 cd custom_nodes
 git clone https://github.com/michaelbirdtx/ComfyUI-Sweeper.git
 ```
 
-Restart ComfyUI and refresh your browser.
+Restart ComfyUI and refresh your browser. The toolbar appears automatically. Sweeper requires no additional packages or workflow nodes.
 
-The Sweeper toolbar will appear automatically.
+## Quick start
 
-## Usage
+1. Open a workflow with editable seed and steps controls.
+2. Enter a starting **Seed** and **Steps** in Sweeper.
+3. If the workflow has CFG, set **Start CFG** and **End CFG** to the same value for a seed-only sweep, or enter a range and a positive **Increment**.
+4. Hover over a numbered button to preview the job count. Click it to queue that many **seeds**.
 
-Set the desired starting seed and CFG range directly in the Sweeper toolbar. Sweeper maintains its own generation parameters independently of the workflow's sampler widgets.
+For example, set **Seed** to 42 and **Steps** to 12 in an Ideogram workflow without CFG. Click **4** to queue seeds 42, 43, 44, and 45 at 12 steps each. With **Update Seed** checked, the toolbar advances to 46 after submission.
 
-| Control | Function |
+> **STOP affects the entire ComfyUI server.** It clears all pending jobs and requests interruption of the active generation, including jobs submitted outside Sweeper.
+
+## Toolbar controls
+
+| Control | What it does |
 |---|---|
-| Seed | Starting seed for Sweeper generations |
-| Start CFG | First CFG value |
-| End CFG | Last CFG value, if reached by the increment |
-| Increment | Difference between CFG values |
-| Steps | Fixed sampling steps for all Sweeper generations |
-| 1, 2, 4, 8, 16 | Number of sequential seeds |
-| Update Seed | Update Sweeper's starting seed after submission |
-| STOP | Clear the queue, interrupt generation, and restore original parameters |
+| Seed | Sets the first seed for the sweep. Zero is valid. |
+| Start CFG / End CFG | Sets the range in either direction. Equal values use a single CFG. |
+| Increment | Sets the distance between CFG values. Use a positive value even for descending ranges. |
+| Steps | Sets a fixed sampling step count for every job in the sweep. |
+| 1, 2, 4, 8, 16 | Queues the selected number of sequential seeds, each with the full CFG range if available. |
+| Update Seed | Advances the toolbar to the next unused seed after submission, including when using **1**. Turn it off to repeat the same seeds. |
+| STOP | Cancels further submissions, clears the server queue, requests an interrupt, and resets the last sweep's starting seed in its originating tab. |
 
-Drag the Sweeper title to reposition the toolbar.
+Drag the **Sweeper** title to move the toolbar. Click the arrow beside it to collapse or expand the controls. **STOP** remains available while collapsed, including during ordinary ComfyUI runs.
 
-### Seed-only sweep
+## Sweep examples
 
-Set Start CFG and End CFG to the same value, then select the desired number of seeds.
+### Compare CFG values at one seed
 
-### CFG-only sweep
+Set **Start CFG** to 4, **End CFG** to 2, and **Increment** to 0.5. Click **1** to queue five generations at the same seed using CFG values 4, 3.5, 3, 2.5, and 2. Turn off **Update Seed** if you want to repeat the comparison after editing your prompt.
 
-Configure the desired CFG range and click the **1** seed button.
+The range stops before it would pass the endpoint. A range from 1 to 4 with an increment of 2 produces 1 and 3.
 
-### Combined sweep
+### Compare multiple seeds and CFG values
 
-Configure the desired CFG range and select multiple seeds.
+Set Sweeper's **Seed** to 100, **Steps** to 40, **Start CFG** to 1, **End CFG** to 4, and **Increment** to 1. Click **4** to queue 16 jobs in this order.
 
-For example:
+| Seed | CFG values | Steps per job |
+|---|---|---|
+| 100 | 1, 2, 3, 4 | 40 |
+| 101 | 1, 2, 3, 4 | 40 |
+| 102 | 1, 2, 3, 4 | 40 |
+| 103 | 1, 2, 3, 4 | 40 |
 
-- Workflow seed: 100
-- Start CFG: 1
-- End CFG: 4
-- Increment: 1
-- Seed button: 4
+Sweeper completes the CFG range for each seed before moving to the next. With **Update Seed** enabled, the next starting seed is 104. The toolbar shows submission progress while it queues jobs.
 
-This produces 16 generations:
+### Workflows without CFG
 
-| Seed | CFG values |
-|---|---|
-| 100 | 1, 2, 3, 4 |
-| 101 | 1, 2, 3, 4 |
-| 102 | 1, 2, 3, 4 |
-| 103 | 1, 2, 3, 4 |
+When the execution prompt has no `cfg` input, Sweeper dims and disables the three CFG controls and displays **CFG: N/A**. Each seed produces one job. Stored CFG values are retained and ignored for that sweep. An unsupported connected CFG input still produces a mapping error.
 
-Each seed is processed through the complete CFG range before proceeding to the next seed.
+## Switching workflows
 
-## Parameter Behavior
+Each workflow remembers its own seed, steps, CFG range, increment, and **Update Seed** setting during the browser session. For example, you can leave Qwen at 40 steps and Ideogram at 12 and switch between them.
 
-## Parameter Behavior
+- The first time Sweeper sees a workflow, it copies the current toolbar settings. Subsequent edits stay with that workflow.
+- Sweeper uses the full workflow path when available. Renaming a workflow or using **Save As** can give it a new settings entry.
+- Refreshing the page clears the per-workflow settings. If browser storage is available, Sweeper keeps one shared set of startup defaults, the toolbar position, and the collapsed state.
+- Wait for submission to finish before switching tabs. A workflow change during submission can stop the rest of the batch. Jobs already queued remain in the queue.
 
-Sweeper maintains its own starting seed and CFG settings, independent of the live workflow's sampler widgets.
+## Queue, metadata, and STOP
 
-When Update Seed is enabled, Sweeper's starting seed advances to the next unused value after submitting a sweep.
+Sweeper writes the actual seed, steps, and applicable CFG value into each queued prompt and its corresponding workflow metadata. All supported seed inputs receive the same seed for that job. The same rule applies to steps and CFG. This can also affect auxiliary nodes with matching inputs.
 
-When disabled, Sweeper's starting seed remains unchanged, allowing repeated sweeps over the same set of seeds.
+On supported ComfyUI frontends, Sweeper registers each job with its originating workflow so running-node highlights and output previews appear in the correct tab. If frontend tracking is unavailable, jobs can still run without those visual updates.
 
-Individual seeds within a multi-seed sweep always increment sequentially, regardless of this setting.
+**STOP** works from any tab. After the queue clear and interrupt requests succeed, Sweeper restores the toolbar seed for the most recent sweep in the workflow that launched it. CFG, steps, and live workflow widgets remain unchanged. Completed images stay on disk.
 
-All supported seed targets receive the same Sweeper seed. All supported CFG targets receive the current sweep CFG.
+## Compatibility and limits
 
-The live workflow's seed and CFG widgets are never modified by Sweeper. Standard ComfyUI runs remain unaffected.
-
-Sweeper preserves the actual generation parameters in the execution prompt and corresponding workflow metadata.
-
-The starting seed, CFG settings, and Update Seed setting persist across browser sessions.
-
-## STOP Behavior
-
-The STOP button:
-
-- Cancels further Sweeper submissions.
-- Clears the entire pending ComfyUI queue.
-- Requests interruption of the active generation.
-- Restores the original seed and CFG values from the most recent Sweeper batch.
-
-**Important:** STOP affects the entire ComfyUI server queue, including jobs submitted outside Sweeper. Completed images are not deleted.
-
-## Compatibility and Limitations
-
-Sweeper currently supports directly editable widgets named `seed`, `noise_seed`, and `cfg`, including appropriately exposed subgraph widgets.
-
-Parameters supplied through connected nodes, renamed widgets, or unsupported subgraph mappings may not be compatible.
-
-Sweeper applies the selected CFG values to all detected CFG targets and advances detected seed targets relative to their individual starting values.
-
-A maximum of 256 generations per batch is enforced to prevent accidental oversized queues.
-
-This extension is in early development. Compatibility with all ComfyUI workflows and custom samplers has not yet been verified.
+- Sweeper requires at least one supported `seed` or `noise_seed` input and one `steps` input. The `cfg` input is optional. Seed and steps can be on separate nodes.
+- Directly editable widgets and matching exposed subgraph widgets are supported. If a detected parameter cannot be mapped to its saved widget, Sweeper stops before queuing. Check for linked inputs, renamed controls, or unexposed subgraph widgets.
+- Each batch is limited to **256 generations**. The total is the number of seeds multiplied by the number of CFG values, or simply the seed count when CFG is absent.
+- Seeds must be non-negative JavaScript safe integers. Steps must be whole numbers from 1 to 10,000. CFG endpoints must be between 0 and 100. Individual nodes may have narrower limits.
 
 ## Updating
 
-From the extension directory:
-
-```bash
-git pull
-```
-
-Restart ComfyUI and refresh your browser.
+From the extension directory, run `git pull`. Restart ComfyUI and refresh the browser. If the old toolbar still appears, try a hard refresh with **Ctrl+Shift+R**.
 
 ## Uninstallation
 
-Remove the `ComfyUI-Sweeper` directory from `custom_nodes` and restart ComfyUI.
-
-Since Sweeper does not add custom workflow nodes, uninstalling it does not introduce missing-node dependencies into saved workflows.
+Remove the `ComfyUI-Sweeper` directory from `custom_nodes` and restart ComfyUI. Saved workflows have no Sweeper node dependencies.
 
 ## License
 
