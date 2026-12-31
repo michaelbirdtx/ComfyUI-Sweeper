@@ -32,6 +32,58 @@ let incrementInput = null;
 let statusLabel = null;
 let updateSeedInput = null;
 
+// CFG is optional. The queued prompt, not a model name or preset, is authoritative.
+let cfgMode = "unknown";
+let inspectedGraph = null;
+let inspectedWorkflow = null;
+let inspectedVersion = null;
+let inspectionDirty = true;
+let inspectionPending = false;
+
+function hasCFG(template) {
+    return Object.values(template.output).some(
+        node => Object.hasOwn(node.inputs ?? {}, "cfg")
+    );
+}
+
+function markCFGDirty() {
+    inspectionDirty = true;
+}
+
+async function refreshCFGAvailability() {
+    if (!statusLabel || running || stopping || inspectionPending) return;
+    const graph = app.graph;
+    const workflow = app.extensionManager?.workflow?.activeWorkflow;
+    const version = graph?._version;
+
+    if (!inspectionDirty && graph === inspectedGraph &&
+        workflow === inspectedWorkflow && version === inspectedVersion) return;
+
+    inspectedGraph = graph;
+    inspectedWorkflow = workflow;
+    inspectedVersion = version;
+    inspectionDirty = false;
+    inspectionPending = true;
+    cfgMode = "unknown";
+    updateButtons();
+
+    try {
+        const template = await app.graphToPrompt();
+        if (!running && !stopping && app.graph === graph &&
+            app.extensionManager?.workflow?.activeWorkflow === workflow &&
+            graph?._version === version && !inspectionDirty) {
+            cfgMode = hasCFG(template) ? "present" : "absent";
+        } else {
+            inspectionDirty = true;
+        }
+    } catch {
+        // A workflow being edited may not serialize yet. Validate when queued.
+    } finally {
+        inspectionPending = false;
+        if (!running && !stopping) updateButtons();
+    }
+}
+
 
 // ============================================================
 // CFG range calculation
@@ -263,7 +315,7 @@ function updateButtons() {
     try {
         startingSeed = getStartingSeed();
         getSteps();
-        cfgCount = getCFGValues().length;
+        cfgCount = cfgMode === "present" ? getCFGValues().length : 1;
     } catch (error) {
         valid = false;
         validationError = error.message;
@@ -282,6 +334,7 @@ function updateButtons() {
         button.disabled =
         running ||
         stopping ||
+        inspectionPending ||
         !valid ||
         !validSeedRange ||
         total > MAX_GENERATIONS;
@@ -295,6 +348,10 @@ function updateButtons() {
         ? "Seed range exceeds safe integer limit"
         : total > MAX_GENERATIONS
         ? `Exceeds ${MAX_GENERATIONS} generation limit`
+        : cfgMode === "absent"
+        ? `${count} seed(s) = ${count} generations (no CFG)`
+        : cfgMode === "unknown"
+        ? "CFG availability will be checked before queuing"
         : `${count} seed(s) × ${cfgCount} CFG value(s) = ${total} generations`;
     }
 
@@ -306,12 +363,22 @@ function updateButtons() {
          incrementInput,
          updateSeedInput
     ]) {
-        input.disabled = running || stopping;
+        const isCFG = [startInput, endInput, incrementInput].includes(input);
+        input.disabled = running || stopping || (isCFG && cfgMode === "absent");
+        if (isCFG) {
+            input.title = cfgMode === "absent"
+                ? "This workflow has no CFG input"
+                : "";
+        }
     }
 
     if (!running && !stopping) {
         statusLabel.textContent = valid
-        ? `${cfgCount} CFG value${cfgCount === 1 ? "" : "s"}`
+        ? cfgMode === "absent"
+            ? "CFG: N/A"
+            : cfgMode === "unknown"
+            ? "CFG: Auto"
+            : `${cfgCount} CFG value${cfgCount === 1 ? "" : "s"}`
         : "Invalid settings";
     }
 }
@@ -328,7 +395,7 @@ function setBusy(busy) {
 
 
 async function runSweep(seedCount) {
-    if (running || stopping) return;
+    if (running || stopping || inspectionPending) return;
 
     const updateSeed = updateSeedInput.checked;
 
@@ -344,16 +411,6 @@ async function runSweep(seedCount) {
         try {
             startingSeed = getStartingSeed();
             const steps = getSteps();
-            cfgValues = getCFGValues();
-
-            const total = seedCount * cfgValues.length;
-
-            if (total > MAX_GENERATIONS) {
-                throw new Error(
-                    `Batch exceeds the ${MAX_GENERATIONS} generation limit.`
-                );
-            }
-
             const finalSeed = startingSeed +
             (updateSeed ? seedCount : seedCount - 1);
 
@@ -379,12 +436,14 @@ async function runSweep(seedCount) {
 
             if (stopping) return;
 
-            if (app.graph !== graph) {
+            if (app.graph !== graph ||
+                app.extensionManager?.workflow?.activeWorkflow !== workflow) {
                 throw new Error(
                     "Workflow changed during preparation."
                 );
             }
 
+            cfgMode = hasCFG(template) ? "present" : "absent";
             targets = findParameterTargets(template);
 
             const seedTargets = targets.filter(
@@ -401,9 +460,14 @@ async function runSweep(seedCount) {
                 );
             }
 
-            if (cfgTargets.length === 0) {
+            // One pass per seed when the prompt has no CFG input.
+            // Unsupported CFG links still fail in findParameterTargets above.
+            cfgValues = cfgTargets.length > 0 ? getCFGValues() : [null];
+
+            const total = seedCount * cfgValues.length;
+            if (total > MAX_GENERATIONS) {
                 throw new Error(
-                    "No supported CFG widgets found."
+                    `Batch exceeds the ${MAX_GENERATIONS} generation limit.`
                 );
             }
 
@@ -426,7 +490,8 @@ async function runSweep(seedCount) {
                 for (const cfg of cfgValues) {
                     if (stopping) break sweep;
 
-                    if (app.graph !== graph) {
+                    if (app.graph !== graph ||
+                        app.extensionManager?.workflow?.activeWorkflow !== workflow) {
                         throw new Error(
                             "Workflow changed during submission."
                         );
@@ -492,7 +557,7 @@ async function runSweep(seedCount) {
                     console.log(
                         `[Sweeper] Queued ${queued}/${total}`,
                         `Seed: ${seed}`,
-                        `CFG: ${cfg}`,
+                        `CFG: ${cfg ?? "N/A"}`,
                         `Steps: ${steps}`
                     );
                 }
@@ -858,6 +923,10 @@ function createButton(text) {
 app.registerExtension({
     name: "Custom.Sweeper",
 
+    afterConfigureGraph() {
+        markCFGDirty();
+    },
+
     setup() {
         if (document.getElementById("sweeper-toolbar")) {
             return;
@@ -1058,8 +1127,11 @@ app.registerExtension({
 
         stopButton.addEventListener("click", stopSweep);
 
-        buttonRow.appendChild(stopButton);
         toolbar.appendChild(buttonRow);
+
+        // Keep STOP outside the collapsible rows so the same button remains
+        // accessible during ordinary Comfy runs or Sweeper runs.
+        toolbar.appendChild(stopButton);
 
         Object.assign(statusLabel.style, {
             whiteSpace: "nowrap",
@@ -1131,6 +1203,15 @@ app.registerExtension({
         restoreSettings();
         makeDraggable(toolbar, title);
         updateButtons();
+
+        // Workflow switches and structural edits can change CFG availability.
+        // Only serialize when the active graph/version changes or an edit is
+        // reported, not on every timer tick.
+        api.addEventListener?.("graphChanged", markCFGDirty);
+        void refreshCFGAvailability();
+        window.setInterval(() => {
+            void refreshCFGAvailability();
+        }, 500);
 
         console.log("[Sweeper] v0.1 loaded.");
     }
